@@ -1,7 +1,7 @@
 # ============================================================
 # Proyecto Final ADM-3083 · Caso C: Marketing y segmentación
-# Dashboard en Streamlit: carga y limpieza de los datos, variables
-# calculadas, filtros, métricas y cinco pestañas de análisis.
+# Archivo del grupo: carga, limpieza, variable calculada,
+# filtros, métricas y estructura de pestañas.
 # ============================================================
 import streamlit as st
 import pandas as pd
@@ -179,10 +179,10 @@ def texto(t): st.markdown(_sin_latex(t))
 def nota(t):  st.caption(_sin_latex(t))
 
 # ---------- estilo común de los gráficos ----------
-def estilo(fig, insight="", alto=420, ancho=44):
+def estilo(fig, insight="", alto=420, ancho=55):
     """Fondo blanco, sin cuadrículas ni bordes, título a la izquierda y, debajo,
     el insight clave en gris (calculado con los datos filtrados).
-    'ancho' = caracteres por línea antes de partir el título (44 en media pantalla, así no se corta en pantallas angostas)."""
+    'ancho' = caracteres por línea antes de partir el título (55 en media pantalla)."""
     titulo = fig.layout.title.text or ""
     lin_t = textwrap.wrap(titulo, ancho)
     lin_i = textwrap.wrap(insight, int(ancho * 1.3)) if insight else []
@@ -211,8 +211,7 @@ def aviso_pocos(a, b):
     """Aviso cuando alguno de los dos grupos comparados es muy chico (< 30 clientes)."""
     if 0 < min(len(a), len(b)) < 30:
         nota(f"⚠️ Pocos clientes con estos filtros ({clientes(len(a))} de alto valor y "
-             f"{clientes(len(b))} en el resto): tomen las cifras con cuidado.")
-
+                   f"{clientes(len(b))} en el resto): tomen las cifras con cuidado.")
 COLOR_SEG = {"Alto valor": ROJO, "Resto": GRIS}
 ORDEN_HOGAR = ["Sin hijos", "Con adolescentes", "Con niños", "Con niños y adolescentes"]
 
@@ -272,7 +271,6 @@ with tab1:
                      labels={"Income": "Ingreso anual ($)", "Segmento": ""},
                      title=titulo, points=False)
         fig.update_layout(showlegend=False)
-        fig.update_xaxes(tickangle=0)
         fig.update_yaxes(tickprefix="$", tickformat=",.0f")
         ins = ""
         if len(av) and len(resto):
@@ -304,11 +302,6 @@ with tab1:
                       annotation_text=f"Promedio: ${promedio:,.0f}",
                       annotation_position="top right", annotation_font_color=AZUL)
         fig.update_yaxes(visible=False)
-        # textos del eje X rectos; los nombres largos se parten en dos líneas para que no se inclinen
-        fig.update_xaxes(tickangle=0, tickvals=list(g["Hogar"]),
-                         ticktext=[h.replace("Con niños y adolescentes", "Con niños y<br>adolescentes")
-                                    .replace("Con adolescentes", "Con<br>adolescentes")
-                                   for h in g["Hogar"]])
         if len(g) > 1:
             dif = (top["Vino_Oro"] / promedio - 1) * 100
             ins = (f"Un cliente '{top['Hogar'].lower()}' gasta ${top['Vino_Oro']:,.0f} en vinos y exclusivos, "
@@ -361,9 +354,9 @@ with tab1:
         if pareja_sel == "Todos":
             sin_p = (av["Pareja"] == "Sin pareja").mean() * 100
             ins += f"{100 - sin_p:.0f}% del alto valor vive en pareja y {sin_p:.0f}% no."
-        st.plotly_chart(estilo(fig, ins, alto=380, ancho=88))
+        st.plotly_chart(estilo(fig, ins, alto=380, ancho=110))
         nota("Cada rectángulo es un grupo de clientes de alto valor; su tamaño es cuántos son. "
-             "'2n Cycle' es un nivel de maestría (segundo ciclo de Bolonia).")
+                   "'2n Cycle' es un nivel de maestría (segundo ciclo de Bolonia).")
 
 # ============================================================
 # PESTAÑA 2 · CANAL
@@ -608,6 +601,14 @@ with tab3:
         info(f"Con los filtros actuales, **{clientes(len(si))}** ({len(si)/len(d3)*100:.0f}%) había aceptado "
              f"alguna campaña antes; de ellos, **{p(pct(si['Response']))}** aceptó la última. "
              f"Entre quienes nunca habían aceptado, solo **{p(pct(no['Response']))}**.")
+        # tabla con los números a la vista: así se ve de dónde sale cada porcentaje
+        tabla = pd.DataFrame({
+            "Grupo": ["Ya había aceptado alguna campaña (1 a 5)", "Nunca había aceptado ninguna"],
+            "Clientes": [f"{len(si):,}", f"{len(no):,}"],
+            "Aceptaron la última": [f"{int(si['Response'].sum()):,}", f"{int(no['Response'].sum()):,}"],
+            "% que aceptó la última": [f"{pct(si['Response']):.1f}%", f"{pct(no['Response']):.1f}%"]})
+        st.table(tabla.set_index("Grupo"))
+        nota("El porcentaje es 'Aceptaron la última' dividido entre 'Clientes' de cada fila.")
     else:
         info("Con estos filtros no hay clientes de los dos tipos (con y sin aceptación previa) para comparar.")
 
@@ -657,13 +658,19 @@ with tab4:
                 .agg(["mean", "count"]).reset_index())
         gr["mean"] = gr["mean"] * 100
         gr.loc[gr["count"] < 10, "mean"] = np.nan        # tramos con menos de 10 clientes no se dibujan
-        tr_todos = d4.groupby("Tramo_Recencia", observed=False)["Response"].mean() * 100
-        if tr_todos.notna().sum() > 1:
-            primero, ultimo = tr_todos.dropna().iloc[0], tr_todos.dropna().iloc[-1]
-            titulo = (f"Cuanto más días sin comprar, menos aceptan: de {primero:.0f}% en los más recientes "
-                      f"a {ultimo:.0f}% en los más antiguos") if primero > ultimo + 3 else \
-                     (f"Con estos filtros, la aceptación casi no cambia según los días sin comprar "
-                      f"({primero:.0f}% al inicio, {ultimo:.0f}% al final)")
+        # el título usa los mismos números que se dibujan en las líneas (primer y último punto de cada grupo)
+        def extremos(nom):
+            s_ = gr[gr["Segmento"] == nom]["mean"].dropna()
+            return (s_.iloc[0], s_.iloc[-1]) if len(s_) > 1 else None
+        e_av, e_re = extremos("Alto valor"), extremos("Resto")
+        partes = []
+        if e_av: partes.append(f"en alto valor de {e_av[0]:.0f}% a {e_av[1]:.0f}%")
+        if e_re: partes.append(f"en el resto de {e_re[0]:.0f}% a {e_re[1]:.0f}%")
+        if partes and all(e[0] > e[1] + 3 for e in (e_av, e_re) if e):
+            titulo = "Cuantos más días sin comprar, menos aceptan: " + " y ".join(partes)
+        elif partes:
+            titulo = ("Con estos filtros, la aceptación casi no cambia según los días sin comprar: "
+                      + " y ".join(partes))
         else:
             titulo = "Aceptación según días desde la última compra"
         fig = go.Figure()
@@ -716,7 +723,7 @@ with tab4:
             nota("Se ordenan los clientes de la compra más reciente a la más antigua y se suma cuántos de los que "
                  "aceptaron la última campaña se van alcanzando.")
         else:
-            info("Con estos filtros nadie aceptó la última campaña, así que no se puede calcular esta curva.")
+            st.info("Con estos filtros nadie aceptó la última campaña, así que no se puede calcular esta curva.")
 
 # ============================================================
 # PESTAÑA 5 · CONCLUSIONES Y RECOMENDACIONES
